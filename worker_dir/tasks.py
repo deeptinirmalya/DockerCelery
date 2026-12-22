@@ -60,6 +60,8 @@ def notify_user(title: str, body: str) -> bool:
 def extract_transaction_details(
     self,
     image_url: str,
+    chat_id: str,
+    caption: str,
     mime_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     try:
@@ -131,6 +133,12 @@ def extract_transaction_details(
         structured_data = PaymentReceipt.model_validate_json(response.text)
         receipt_json = structured_data.model_dump()
 
+        payload = {
+            "data": receipt_json,
+            "chat_id": chat_id,
+            "caption": caption
+        }
+
         url = os.getenv(
             "RECEIPT_WEBHOOK_URL",
             "https://borax-carnivore-awoke.ngrok-free.dev/api/expenses/background/add-expenses",
@@ -142,7 +150,7 @@ def extract_transaction_details(
         response = requests.post(
             url,
             headers=headers,
-            json=receipt_json,
+            json=payload,
             timeout=30
         )
 
