@@ -6,6 +6,7 @@ from .connection import worker_app
 import requests
 import time
 import random
+import httpx
 
 from datetime import datetime, timezone
 
@@ -16,13 +17,15 @@ from pushbullet import Pushbullet
 from pydantic import ValidationError
 
 
-from .schema import ReceiptRequest, PaymentReceipt
+from .schema import PaymentReceipt
 
 
 
 from datetime import datetime
 from google.genai import types
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+from urllib.parse import urlparse
+import mimetypes
 import requests
 import json
 import hmac
@@ -56,27 +59,34 @@ def notify_user(title: str, body: str) -> bool:
             )
 def extract_transaction_details(
     self,
-    payload: ReceiptRequest | Dict[str, Any]
+    image_url: str,
+    mime_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     try:
-        receipt_request = ReceiptRequest.model_validate(payload)
-        b64_data = receipt_request.base64_string.strip()
-        if "," in b64_data:
-            b64_data = b64_data.split(",")[-1]
-
         try:
-            image_bytes = base64.b64decode(b64_data, validate=True)
-        except (binascii.Error, ValueError) as exc:
+            with httpx.Client(timeout=30) as client:
+                response = client.get(image_url)
+                response.raise_for_status()
+                image_bytes = response.content
+        except httpx.HTTPError as exc:
             failure = {
                 "status": "failed",
-                "error": "Invalid base64 receipt image.",
+                "error": "Could not download the Telegram receipt image.",
                 "details": str(exc),
             }
             notify_user(
                 "Receipt parsing needs attention",
-                "The receipt base64 string is invalid and cannot be recovered by Celery retrying.",
+                "The Telegram image URL is invalid or the image could not be downloaded.",
             )
             return failure
+
+        received_mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if not mime_type:
+            mime_type = received_mime_type
+        if not mime_type or not mime_type.startswith("image/"):
+            mime_type = mimetypes.guess_type(urlparse(image_url).path)[0]
+        if mime_type not in {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}:
+            mime_type = "image/jpeg"
 
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
@@ -109,7 +119,7 @@ def extract_transaction_details(
 
         image_part = types.Part.from_bytes(
             data=image_bytes,
-            mime_type=receipt_request.mime_type
+            mime_type=mime_type
         )
 
         response = client.models.generate_content(
