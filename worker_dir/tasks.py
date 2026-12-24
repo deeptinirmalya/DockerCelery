@@ -56,13 +56,15 @@ def notify_user(title: str, body: str) -> bool:
                 default_retry_delay=60,
                 ignore_result=True  
             )
-def extract_transaction_details(
+def send_pushbullet_notification(
     self,
     title: str,
     body: str,
 ) -> bool:
     try:
-        notify_user(title, body)
+        if not notify_user(title, body):
+            raise RuntimeError("Pushbullet notification could not be sent.")
+        return True
     except Exception as e:
         raise self.retry(exc=e)
 
