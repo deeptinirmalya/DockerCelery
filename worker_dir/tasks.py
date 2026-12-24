@@ -50,6 +50,21 @@ def notify_user(title: str, body: str) -> bool:
 
 
 # ==== for task managet auto recipt adder ===================m = ==================
+@worker_app.task(name="pushbullet_notification",
+                bind=True, 
+                max_retries=3, 
+                default_retry_delay=60,
+                ignore_result=True  
+            )
+def extract_transaction_details(
+    self,
+    title: str,
+    body: str,
+) -> bool:
+    try:
+        notify_user(title, body)
+    except Exception as e:
+        raise self.retry(exc=e)
 
 @worker_app.task(name="extract_transaction_details",
                 bind=True, 
